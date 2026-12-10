@@ -9,8 +9,8 @@ build step) hosted on GitHub Pages.
 |------|------------|
 | `index.html`  | Page structure |
 | `styles.css`  | All styling |
-| `app.js`      | Coverflow gallery + the bead-on-a-wire category filter |
-| `photos.js`   | **The control file** — photo order, captions, and categories |
+| `app.js`      | The horizontal photo strip, full-size viewer, and statement overlay |
+| `photos.js`   | **The control file** — photo order and captions |
 | `photo-meta.js` | *Generated* — each photo's pixel dimensions, so the gallery can lay out before any image downloads. Don't hand-edit; run the prep script |
 | `images/`     | The photographs |
 | `CNAME`       | Custom domain for GitHub Pages (`photos.sturman.org`) |
@@ -20,10 +20,9 @@ build step) hosted on GitHub Pages.
 
 Everything you'd normally change lives in `photos.js`:
 
-- **Order** — photos appear in the order listed; move a line to reorder.
+- **Order** — photos run left to right in the order listed; move a line to
+  reorder.
 - **`caption`** — the text shown under each photo.
-- **`category`** — one of `"People"`, `"Places"`, `"Critters"` (the
-  *Everything* filter shows them all).
 
 Drop new images into `images/`, then run:
 
@@ -31,23 +30,25 @@ Drop new images into `images/`, then run:
 ./scripts/prep-photos.sh
 ```
 
-It adds a skeleton line to `photos.js` for each new photo (you fill in the
-category + caption), flags anything inconsistent, regenerates `photo-meta.js`,
+It adds a skeleton line to the end of `photos.js` for each new photo (you
+write the caption and move the line to where it belongs in the sequence), flags anything inconsistent, regenerates `photo-meta.js`,
 and losslessly optimizes any oversized JPEGs. **Run it after adding photos** —
 otherwise `photo-meta.js` is stale and the new photos briefly lay out at the
 wrong aspect ratio before they load.
 
 ## Viewing photos
 
-- **Click** a photo in the cascade to bring it forward; **swipe** or use the
-  arrows / arrow keys to move through the gallery.
-- **Double-click** (or **long-press** on a phone/iPad) to expand a photo full
-  screen. Click anywhere, or press *Esc*, to close.
+- The photos sit in one horizontal strip. **Swipe**, scroll, use the ← / →
+  buttons or the arrow keys, or **click** a neighbouring photo to bring it to
+  the centre.
+- **Click the centred photo** (or press *Enter*) to see it full size. Arrow keys
+  or swipes move through the sequence there too; click, or press *Esc*, to close.
+- The URL tracks the current photo (`#4`), so you can link straight to one.
 
 ## Speed
 
-The gallery only downloads the photos you can actually see — the active one plus
-a few either side — and the rest arrive as you move through it. `photo-meta.js`
+The first few photos load immediately; the rest are lazy-loaded as they near
+the screen. `photo-meta.js`
 lets the page draw the correct layout before any photo has loaded.
 
 ## Editing the artist statement

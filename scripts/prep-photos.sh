@@ -8,10 +8,9 @@
 #
 #  1. Cross-checks images/ against photos.js and reports:
 #       - images on disk that are NOT listed in photos.js
-#           -> appends a skeleton entry for each (you then set category + caption)
+#           -> appends a skeleton entry for each (you then write its caption)
 #       - photos.js entries whose image file is MISSING from disk   -> flagged
 #       - entries with an EMPTY caption                              -> flagged
-#       - entries whose category is not People/Places/Critters       -> flagged
 #
 #  2. Losslessly optimizes any JPEG larger than THRESHOLD using jpegtran
 #     (-optimize -progressive -copy all). Pixel-identical to the original,
@@ -25,7 +24,7 @@
 #  4. Weight report: total/average size, and flags oversized files to re-export.
 #
 #  Exit code: 0 if everything is clean, 1 if something needs your attention
-#  (new skeletons added, missing files, empty captions, bad categories).
+#  (new skeletons added, missing files, empty captions).
 #
 #  Written for macOS bash 3.2 — no associative arrays, no mapfile.
 # ============================================================================
@@ -35,7 +34,6 @@ set -u
 # ---- config ---------------------------------------------------------------
 THRESHOLD=1000000   # bytes (~1 MB). JPEGs bigger than this get optimized.
 HEAVY=1200000       # bytes. Files over this are flagged in the weight report.
-VALID_CATEGORIES="People Places Critters"
 
 # Resolve the repo root as the parent of this script's directory, so the
 # script works no matter where it's invoked from.
@@ -84,18 +82,16 @@ grep -iE '\.jpe?g$' "$ON_DISK" > "$ON_DISK_JPEG" || true
 
 # ---- parse photos.js ------------------------------------------------------
 # One entry per line; each entry line contains `file: "..."`. We pull out
-# file / category / caption with grep + sed. Fields we can't parse are marked.
+# file / caption with grep + sed. Fields we can't parse are marked.
 #
 # REFERENCED  : basenames referenced by photos.js, sorted (for comm).
 # NO_CAPTION  : files whose caption is empty.
-# BAD_CATEGORY: "file (category: "X")" lines.
 # QUOTE_WARN  : raw lines whose caption contains an embedded double-quote
 #               (the one thing this line parser can't handle that eval could).
 REFERENCED="$TMPDIR_WORK/referenced"
 NO_CAPTION="$TMPDIR_WORK/no_caption"
-BAD_CATEGORY="$TMPDIR_WORK/bad_category"
 QUOTE_WARN="$TMPDIR_WORK/quote_warn"
-: > "$REFERENCED"; : > "$NO_CAPTION"; : > "$BAD_CATEGORY"; : > "$QUOTE_WARN"
+: > "$REFERENCED"; : > "$NO_CAPTION"; : > "$QUOTE_WARN"
 
 # Iterate only over lines that declare a photo entry (contain `file:`).
 grep -nE 'file:[[:space:]]*"' "$PHOTOS_JS" | while IFS= read -r line; do
@@ -107,7 +103,6 @@ grep -nE 'file:[[:space:]]*"' "$PHOTOS_JS" | while IFS= read -r line; do
   entry="${content%%//*}"
 
   file="$(printf '%s\n' "$entry" | sed -nE 's/.*file:[[:space:]]*"([^"]*)".*/\1/p')"
-  category="$(printf '%s\n' "$entry" | sed -nE 's/.*category:[[:space:]]*"([^"]*)".*/\1/p')"
 
   [ -z "$file" ] && continue
   printf '%s\n' "$file" >> "$REFERENCED"
@@ -131,12 +126,6 @@ grep -nE 'file:[[:space:]]*"' "$PHOTOS_JS" | while IFS= read -r line; do
   if [ -z "$trimmed" ]; then
     printf '%s\n' "$file" >> "$NO_CAPTION"
   fi
-
-  # Category must be one of the valid set.
-  case " $VALID_CATEGORIES " in
-    *" $category "*) : ;;
-    *) printf '%s (category: "%s")\n' "$file" "$category" >> "$BAD_CATEGORY" ;;
-  esac
 done
 
 # `while` above ran in a subshell (pipe); its files persist, that's what we read.
@@ -156,7 +145,6 @@ comm -13 "$ON_DISK" "$REFERENCED" > "$MISSING_ON_DISK"
 n_missing_from_js="$(grep -c . "$MISSING_FROM_JS" || true)"
 n_missing_on_disk="$(grep -c . "$MISSING_ON_DISK" || true)"
 n_no_caption="$(grep -c . "$NO_CAPTION" || true)"
-n_bad_category="$(grep -c . "$BAD_CATEGORY" || true)"
 n_quote_warn="$(grep -c . "$QUOTE_WARN" || true)"
 
 echo "— Cross-check —"
@@ -168,7 +156,7 @@ if [ "$n_missing_from_js" -gt 0 ]; then
   : > "$BLOCK"
   while IFS= read -r f; do
     [ -z "$f" ] && continue
-    printf '  { file: "%s", category: "Places", caption: "" }, // TODO: set category (People/Places/Critters) & caption\n' \
+    printf '  { file: "%s", caption: "" }, // TODO: caption (new photos land at the end; move the line to reorder)\n' \
       "$f" >> "$BLOCK"
   done < "$MISSING_FROM_JS"
 
@@ -205,17 +193,13 @@ if [ "$n_missing_from_js" -gt 0 ]; then
   fi
   while IFS= read -r f; do
     [ -z "$f" ] && continue
-    echo "      $f   <- set its category & caption"
+    echo "      $f   <- write its caption"
   done < "$MISSING_FROM_JS"
 fi
 
 if [ "$n_missing_on_disk" -gt 0 ]; then
   echo "  ! $n_missing_on_disk entr$([ "$n_missing_on_disk" -eq 1 ] && echo y || echo ies) reference a file that is NOT on disk:"
   while IFS= read -r f; do [ -n "$f" ] && echo "      $f"; done < "$MISSING_ON_DISK"
-fi
-if [ "$n_bad_category" -gt 0 ]; then
-  echo "  ! $n_bad_category entr$([ "$n_bad_category" -eq 1 ] && echo y || echo ies) have an unknown category:"
-  while IFS= read -r s; do [ -n "$s" ] && echo "      $s"; done < "$BAD_CATEGORY"
 fi
 if [ "$n_no_caption" -gt 0 ]; then
   echo "  ! $n_no_caption entr$([ "$n_no_caption" -eq 1 ] && echo y || echo ies) have no caption yet:"
@@ -227,7 +211,7 @@ if [ "$n_quote_warn" -gt 0 ]; then
   while IFS= read -r s; do [ -n "$s" ] && echo "      line $s"; done < "$QUOTE_WARN"
 fi
 if [ "$n_missing_from_js" -eq 0 ] && [ "$n_missing_on_disk" -eq 0 ] && \
-   [ "$n_bad_category" -eq 0 ] && [ "$n_no_caption" -eq 0 ]; then
+   [ "$n_no_caption" -eq 0 ]; then
   echo "  ✓ everything lines up."
 fi
 
@@ -273,7 +257,7 @@ else
 fi
 
 # ---- 3. photo-meta.js (pixel dimensions) ----------------------------------
-# The site needs each photo's aspect ratio to lay out the coverflow. Reading it
+# The site needs each photo's aspect ratio to lay out the strip. Reading it
 # from a generated file means the page can draw the correct layout immediately,
 # instead of downloading every image first just to measure it. Regenerated on
 # every run, so it can't drift.
@@ -355,7 +339,7 @@ fi
 
 # ---- exit -----------------------------------------------------------------
 if [ "$n_missing_from_js" -gt 0 ] || [ "$n_missing_on_disk" -gt 0 ] || \
-   [ "$n_bad_category" -gt 0 ] || [ "$n_no_caption" -gt 0 ]; then
+   [ "$n_no_caption" -gt 0 ]; then
   echo ""
   echo "⚠  Some entries need your attention (see ! and TODO lines above)."
   exit 1
